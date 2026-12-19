@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,user-scalable=no,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Ember Gym</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#FF5F1F">
@@ -63,6 +63,8 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+/* Pinch-zoom off everywhere, including the scrolling sheets; panning and scrolling still work. */
+* { touch-action: pan-x pan-y; }
 body {
   background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45;
   -webkit-tap-highlight-color: transparent;
@@ -417,6 +419,9 @@ h2.sec { font-family: var(--font-display); font-size: 13px; font-weight: 700; le
 <script>
 (() => {
 'use strict';
+/* Belt and braces for iOS Safari, which ignores the viewport zoom lock: swallow pinch gestures. */
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 const SEED = {"settings":{"activeSplitId":"ab6","rotPos":{"ab6":0}},"splits":[{"id":"ab6","name":"6-Day A/B Split","order":0,"rotation":["A","B","A","B","A","B","rest"],"days":[{"id":"A","name":"Day A","focus":"Quads + Push","exercises":[{"id":"a1","name":"Barbell Back Squat","kind":"lift","mode":"kg","sets":3,"reps":10,"weight":17.5,"rest":120,"note":""},{"id":"a2","name":"Leg Press","kind":"lift","mode":"plus","sets":3,"reps":10,"weight":100,"rest":120,"note":""},{"id":"a3","name":"Leg Extensions","kind":"lift","mode":"kg","sets":3,"reps":12,"weight":65,"rest":90,"note":""},{"id":"a4","name":"Bench Press (Machine)","kind":"lift","mode":"plus","sets":3,"reps":10,"weight":30,"rest":90,"note":""},{"id":"a5","name":"Overhead Press (Machine)","kind":"lift","mode":"plus","sets":3,"reps":10,"weight":30,"rest":90,"note":""},{"id":"a6","name":"Tricep Rope Pushdowns","kind":"lift","mode":"kg","sets":3,"reps":12,"weight":35,"rest":60,"note":""}]},{"id":"B","name":"Day B","focus":"Glutes + Pull","exercises":[{"id":"b1","name":"Barbell Hip Thrust","kind":"lift","mode":"kg","sets":3,"reps":10,"weight":40,"rest":120,"note":""},{"id":"b2","name":"Romanian Deadlift","kind":"lift","mode":"kg","sets":3,"reps":10,"weight":25,"rest":120,"note":""},{"id":"b3","name":"Cable Pull-Throughs","kind":"lift","mode":"kg","sets":3,"reps":12,"weight":20,"rest":90,"note":""},{"id":"b4","name":"Lat Pulldowns","kind":"lift","mode":"kg","sets":3,"reps":10,"weight":50,"rest":90,"note":""},{"id":"b5","name":"Seated Cable Rows","kind":"lift","mode":"kg","sets":3,"reps":10,"weight":30,"rest":90,"note":""},{"id":"b6","name":"Face Pulls","kind":"lift","mode":"kg","sets":3,"reps":15,"weight":30,"rest":60,"note":""},{"id":"b7","name":"Dumbbell Bicep Curls","kind":"lift","mode":"kg","sets":3,"reps":12,"weight":25,"rest":60,"note":""}]},{"id":"C","name":"Cardio","focus":"Treadmill HIIT + Core","exercises":[{"id":"c1","name":"Stamina Challenge","kind":"treadmill","mode":"bw","sets":1,"reps":1,"weight":0,"rest":0,"note":"4-week treadmill HIIT plan"},{"id":"c2","name":"Cable Crunches","kind":"lift","mode":"kg","sets":3,"reps":15,"weight":0,"rest":60,"note":""},{"id":"c3","name":"Hanging Leg Raises","kind":"lift","mode":"bw","sets":3,"reps":12,"weight":0,"rest":60,"note":""},{"id":"c4","name":"Arms Wrist Workout","kind":"lift","mode":"kg","sets":3,"reps":15,"weight":0,"rest":60,"note":""},{"id":"c5","name":"Calf Raises","kind":"lift","mode":"kg","sets":3,"reps":15,"weight":20,"rest":60,"note":""}]}]}]};
 
 const TREAD = {
