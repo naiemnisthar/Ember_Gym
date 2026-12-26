@@ -440,10 +440,26 @@ const runPhases = (week) => {
 };
 const runTotal = (week) => runPhases(week).reduce((a, p) => a + p.sec, 0);
 
+/* ---------- bodyweight library ----------
+   [name, animation, target reps (seconds for holds), hold?] */
+const BW_LIB = {
+  Push: [['Push-Ups', 'pushup', 12], ['Knee Push-Ups', 'kneepushup', 12], ['Incline Push-Ups', 'inclinepushup', 12], ['Decline Push-Ups', 'declinepushup', 10], ['Pike Push-Ups', 'pikepushup', 8], ['Bench Dips', 'dips', 12]],
+  Pull: [['Pull-Ups', 'pullup', 6], ['Chin-Ups', 'chinup', 6], ['Inverted Rows', 'invrow', 10], ['Superman Raises', 'superman', 12]],
+  Legs: [['Bodyweight Squats', 'airsquat', 15], ['Jump Squats', 'jumpsquat', 12], ['Forward Lunges', 'lunge', 10], ['Bulgarian Split Squats', 'splitsquat', 10], ['Step-Ups', 'stepup', 10], ['Wall Sit', 'wallsit', 30, true], ['Glute Bridges', 'bridge', 15], ['Single-Leg Glute Bridges', 'slbridge', 10], ['Bodyweight Calf Raises', 'bwcalf', 20]],
+  Core: [['Plank', 'plank', 30, true], ['Sit-Ups', 'situp', 15], ['Floor Crunches', 'floorcrunch', 15], ['Lying Leg Raises', 'lyingraise', 12], ['Hanging Leg Raises', 'legraise', 10], ['Hanging Knee Raises', 'kneeraise', 12], ['Flutter Kicks', 'flutter', 20], ['Bicycle Crunches', 'bicycle', 20], ['Dead Bug', 'deadbug', 10], ['Bird Dog', 'birddog', 10]],
+  Cardio: [['Burpees', 'burpee', 10], ['Mountain Climbers', 'climber', 20], ['High Knees', 'highknees', 30, true]]
+};
+const BW_ALL = Object.values(BW_LIB).flat();
+const bwFind = (name) => { const n = String(name || '').trim().toLowerCase(); return BW_ALL.find(x => x[0].toLowerCase() === n); };
+const isHold = (name) => !!(bwFind(name) || [])[3];
+const repWord = (name) => isHold(name) ? 'Secs' : 'Reps';
+
 /* ---------- animated exercise model ----------
-   A side-view clay mannequin (facing right) in a 300×300 box, floor at y≈262.
-   Each movement is two keyframes (a = start, b = end) eased back and forth.
-   hip/foot/hand are targets; knees and elbows come from two-bone IK. */
+   A side-view athlete (facing right) in a 300×300 box, floor at y≈262.
+   Each movement is two keyframes (a = start, b = end) played at a lifting tempo.
+   hip/foot/hand are targets; knees and elbows come from two-bone IK.
+   Arms that need a fixed elbow use `arm` (angles) or `el` + `hd` (positions) instead.
+   Angles always blend the short way round: 180° to -142° is 38°, not 322°. */
 const FIG = (() => {
   const L = { torso: 62, thigh: 48, shin: 46, ua: 34, fa: 32 };
   const rad = (d) => d * Math.PI / 180;
@@ -457,10 +473,11 @@ const FIG = (() => {
     return [{ x: a.x + l1 * Math.cos(ang), y: a.y + l1 * Math.sin(ang) }, { x: a.x + d * Math.cos(base), y: a.y + d * Math.sin(base) }];
   };
   const lerp = (a, b, t) => a + (b - a) * t;
-  const lerpV = (a, b, t) => {
-    if (typeof a === 'number') return lerp(a, b, t);
-    if (Array.isArray(a)) return a.map((v, i) => lerp(v, b[i], t));
-    if (a && typeof a === 'object') { const o = {}; for (const k in a) o[k] = lerpV(a[k], b[k], t); return o; }
+  const lerpA = (a, b, t) => a + ((((b - a) % 360) + 540) % 360 - 180) * t;
+  const lerpV = (a, b, t, key) => {
+    if (typeof a === 'number') return key === 'torso' || key === 'arm' ? lerpA(a, b, t) : lerp(a, b, t);
+    if (Array.isArray(a)) return a.map((v, i) => lerpV(v, b[i], t, key));
+    if (a && typeof a === 'object') { const o = {}; for (const k in a) o[k] = lerpV(a[k], b[k], t, k); return o; }
     return a;
   };
   const res = (spec, j) => {
@@ -469,6 +486,8 @@ const FIG = (() => {
     if (spec.hip) return add(j.hip, spec.hip[0], spec.hip[1]);
     return { x: 0, y: 0 };
   };
+
+  const smooth = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 
   /* props */
   const rr = (c, x, y, w, hgt, r, fill) => { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, hgt, r) : c.rect(x, y, w, hgt); c.fillStyle = fill; c.fill(); };
@@ -488,7 +507,7 @@ const FIG = (() => {
     legpress: { a: { hip: [100, 200], torso: -155, foot: [178, 150], hand: { hip: [14, 6] }, toe: -60 }, b: { hip: [100, 200], torso: -155, foot: [140, 176], hand: { hip: [14, 6] }, toe: -60 }, knee: -1, elbow: 1,
       back: (c, j, k) => { line(c, { x: 136, y: 196 }, { x: 262, y: 118 }, 6, k.pad); backrest(c, { x: 112, y: 214 }, { x: 34, y: 180 }, k); rr(c, 70, 214, 70, 12, 6, k.pad); line(c, { x: 104, y: 226 }, { x: 104, y: 262 }, 6, k.metal); },
       front: (c, j, k) => { line(c, pol(j.toe, 30, 57), pol(j.toe, 30, -123), 9, k.ink); } },
-    legext: { a: { hip: [128, 200], torso: -96, foot: [172, 246], hand: { hip: [6, 10] }, toe: 20 }, b: { hip: [128, 200], torso: -96, foot: [222, 194], hand: { hip: [6, 10] }, toe: -70 }, knee: -1, elbow: 1,
+    legext: { a: { hip: [128, 200], torso: -96, foot: [172, 246], hand: { hip: [6, 10] }, toe: 20 }, b: { hip: [128, 200], torso: -96, foot: [222, 194], hand: { hip: [6, 10] }, toe: -70 }, concentric: true, knee: -1, elbow: 1,
       back: (c, j, k) => { seat(c, 96, 208, k); backrest(c, { x: 106, y: 206 }, { x: 98, y: 128 }, k); },
       front: (c, j, k) => { c.beginPath(); c.arc(j.ankle.x + 4, j.ankle.y + 2, 9, 0, Math.PI * 2); c.fillStyle = k.pad; c.fill(); } },
     chest: { a: { hip: [105, 212], torso: -92, foot: [160, 262], hand: { sh: [62, 6] } }, b: { hip: [105, 212], torso: -92, foot: [160, 262], hand: { sh: [16, 14] } }, knee: -1, elbow: 1,
@@ -497,45 +516,118 @@ const FIG = (() => {
     ohp: { a: { hip: [140, 212], torso: -90, foot: [192, 262], hand: { sh: [6, -64] } }, b: { hip: [140, 212], torso: -90, foot: [192, 262], hand: { sh: [16, -12] } }, knee: -1, elbow: 1,
       back: (c, j, k) => { seat(c, 108, 220, k); backrest(c, { x: 124, y: 218 }, { x: 124, y: 110 }, k); line(c, { x: 182, y: 30 }, { x: 182, y: 262 }, 6, k.pad); },
       front: (c, j, k) => { line(c, j.hand, { x: 182, y: j.hand.y }, 4, k.metal); line(c, add(j.hand, -10, 0), add(j.hand, 10, 0), 7, k.ink); } },
-    pushdown: { a: { hip: [146, 166], torso: -82, foot: [150, 262], hand: { sh: [12, 66] } }, b: { hip: [146, 166], torso: -82, foot: [150, 262], hand: { sh: [26, 20] } }, knee: -1, elbow: 1,
+    pushdown: { a: { hip: [146, 166], torso: -82, foot: [150, 262], arm: [94, 68] }, b: { hip: [146, 166], torso: -82, foot: [150, 262], arm: [94, -18] }, knee: -1, elbow: 1,
       back: (c, j, k) => line(c, { x: 214, y: 20 }, { x: 214, y: 262 }, 8, k.pad), front: (c, j, k) => { cable(c, { x: 204, y: 34 }, j.hand, k); rope(c, j.hand, k); } },
-    hipthrust: { a: { hip: [152, 192], torso: 180, foot: [206, 262], hand: { hip: [2, -12] }, toe: 5 }, b: { hip: [140, 236], torso: -142, foot: [206, 262], hand: { hip: [2, -12] }, toe: 5 }, knee: -1, elbow: -1,
+    hipthrust: { a: { torso: 180, foot: [206, 262], hand: { hip: [2, -12] }, toe: 5 }, b: { torso: 216, foot: [206, 262], hand: { hip: [2, -12] }, toe: 5 }, pin: [95, 193], knee: -1, elbow: -1, concentric: false,
       back: (c, j, k) => bench(c, 40, 200, 64, 62, k), front: (c, j, k) => plate(c, add(j.hip, 0, -16), 19, k) },
     rdl: { a: { ...STAND, hand: { sh: [6, 64] } }, b: { hip: [126, 176], torso: -14, foot: [152, 262], hand: { sh: [-8, 65] } }, knee: -1, elbow: 1,
       front: (c, j, k) => plate(c, j.hand, 19, k) },
     pullthrough: { a: { hip: [150, 166], torso: -90, foot: [156, 262], hand: { sh: [18, 56] } }, b: { hip: [128, 176], torso: 5, foot: [156, 262], hand: { sh: [-42, 53] } }, knee: -1, elbow: 1,
       back: (c, j, k) => line(c, { x: 20, y: 120 }, { x: 20, y: 262 }, 8, k.pad), front: (c, j, k) => { cable(c, { x: 28, y: 250 }, j.hand, k); rope(c, j.hand, k); } },
-    pulldown: { a: { hip: [150, 214], torso: -96, foot: [202, 262], hand: { sh: [4, -64] } }, b: { hip: [150, 214], torso: -104, foot: [202, 262], hand: { sh: [16, -8] } }, knee: -1, elbow: 1,
+    pulldown: { a: { hip: [150, 214], torso: -96, foot: [202, 262], hand: { sh: [4, -64] } }, b: { hip: [150, 214], torso: -104, foot: [202, 262], hand: { sh: [16, -8] } }, concentric: true, knee: -1, elbow: 1,
       back: (c, j, k) => { seat(c, 118, 222, k); line(c, { x: 236, y: 10 }, { x: 236, y: 262 }, 8, k.pad); },
       front: (c, j, k) => { line(c, j.hand, { x: j.hand.x, y: 6 }, 2, k.metal); line(c, add(j.hand, -26, 0), add(j.hand, 26, 0), 6, k.ink); rr(c, j.knee.x - 16, j.knee.y - 22, 32, 12, 6, k.pad); } },
-    row: { a: { hip: [110, 228], torso: -82, foot: [200, 236], hand: { sh: [62, 10] } }, b: { hip: [108, 228], torso: -98, foot: [200, 236], hand: { sh: [18, 46] } }, knee: -1, elbow: 1, toe: -40,
+    row: { a: { hip: [110, 228], torso: -82, foot: [200, 236], hand: { sh: [62, 10] } }, b: { hip: [108, 228], torso: -98, foot: [200, 236], hand: { sh: [18, 46] } }, concentric: true, knee: -1, elbow: 1, toe: -40,
       back: (c, j, k) => { rr(c, 64, 236, 150, 12, 6, k.pad); line(c, { x: 214, y: 210 }, { x: 214, y: 262 }, 8, k.ink); line(c, { x: 276, y: 150 }, { x: 276, y: 262 }, 8, k.pad); },
       front: (c, j, k) => { cable(c, { x: 270, y: 232 }, j.hand, k); line(c, add(j.hand, 0, -9), add(j.hand, 0, 9), 7, k.ink); } },
-    facepull: { a: { ...STAND, hand: { sh: [60, -12] } }, b: { hip: [150, 166], torso: -92, foot: [152, 262], hand: { sh: [12, -30] } }, knee: -1, elbow: -1,
+    facepull: { a: { ...STAND, el: [32, 1], hd: [61, -9] }, b: { hip: [150, 166], torso: -93, foot: [152, 262], el: [-23, -7], hd: [7, -21] }, knee: -1, elbow: -1, concentric: true,
       back: (c, j, k) => line(c, { x: 284, y: 30 }, { x: 284, y: 262 }, 8, k.pad), front: (c, j, k) => { cable(c, { x: 276, y: 64 }, j.hand, k); rope(c, j.hand, k); } },
-    curl: { a: { ...STAND, hand: { sh: [6, 64] } }, b: { ...STAND, hand: { sh: [18, 6] } }, knee: -1, elbow: 1, front: (c, j, k) => dumbbell(c, j.hand, k) },
-    crunch: { a: { hip: [140, 205], torso: -96, foot: [86, 258], hand: { sh: [10, -12] }, toe: 180 }, b: { hip: [140, 205], torso: -28, foot: [86, 258], hand: { sh: [10, -12] }, toe: 180 }, knee: -1, elbow: 1,
+    curl: { a: { ...STAND, arm: [93, 82] }, b: { ...STAND, arm: [88, -58] }, knee: -1, elbow: 1, concentric: true, front: (c, j, k) => dumbbell(c, j.hand, k) },
+    crunch: { a: { hip: [140, 205], torso: -96, bend: 0, foot: [86, 258], hand: { sh: [10, -12] }, toe: 180 }, b: { hip: [140, 205], torso: -28, bend: 13, foot: [86, 258], hand: { sh: [10, -12] }, toe: 180 }, concentric: true, knee: -1, elbow: 1,
       back: (c, j, k) => line(c, { x: 190, y: 10 }, { x: 190, y: 262 }, 8, k.pad), front: (c, j, k) => { cable(c, { x: 182, y: 22 }, j.hand, k); rope(c, j.hand, k); } },
-    legraise: { a: { hip: [150, 166], torso: -90, foot: [152, 258], hand: { sh: [0, -62] }, toe: 60 }, b: { hip: [140, 168], torso: -84, foot: [236, 146], hand: { sh: [0, -62] }, toe: -70 }, knee: -1, elbow: 1, floor: false,
+    legraise: { a: { hip: [150, 166], torso: -90, foot: [152, 258], hand: { sh: [0, -62] }, toe: 60 }, b: { hip: [140, 168], torso: -84, foot: [236, 146], hand: { sh: [0, -62] }, toe: -70 }, concentric: true, knee: -1, elbow: 1, floor: false,
       back: (c, j, k) => { line(c, { x: 60, y: 42 }, { x: 250, y: 42 }, 8, k.ink); line(c, { x: 66, y: 42 }, { x: 66, y: 262 }, 6, k.pad); line(c, { x: 244, y: 42 }, { x: 244, y: 262 }, 6, k.pad); } },
-    wrist: { a: { hip: [128, 214], torso: -70, foot: [184, 262], hand: [186, 206] }, b: { hip: [128, 214], torso: -70, foot: [184, 262], hand: [190, 190] }, knee: -1, elbow: 1, period: 1.6,
+    wrist: { a: { hip: [128, 214], torso: -70, foot: [184, 262], hand: [186, 206] }, b: { hip: [128, 214], torso: -70, foot: [184, 262], hand: [190, 190] }, concentric: true, knee: -1, elbow: 1, period: 1.6,
       back: (c, j, k) => seat(c, 96, 222, k), front: (c, j, k) => dumbbell(c, j.hand, k) },
-    calf: { a: { hip: [150, 168], torso: -90, foot: [150, 262], hand: { sh: [4, 62] }, toeAt: [170, 264] }, b: { hip: [150, 156], torso: -90, foot: [150, 250], hand: { sh: [4, 62] }, toeAt: [170, 264] }, knee: -1, elbow: 1, period: 1.8,
+    calf: { a: { hip: [150, 168], torso: -90, foot: [150, 262], arm: [91, 87], toeAt: [170, 264] }, b: { hip: [150, 156], torso: -90, foot: [150, 250], arm: [91, 87], toeAt: [170, 264] }, concentric: true, knee: -1, elbow: 1, period: 1.8,
       back: (c, j, k) => rr(c, 140, 262, 70, 8, 4, k.pad), front: (c, j, k) => dumbbell(c, j.hand, k) },
     run: { custom: true, knee: -1, elbow: 1 }
   };
+  /* ---- bodyweight library movements ---- */
+  const still = (spec) => ({ knee: -1, elbow: 1, ...spec });
+  const floorBar = (c, x, y, k) => { line(c, { x: x - 36, y }, { x: x - 36, y: 266 }, 6, k.pad); line(c, { x: x + 36, y }, { x: x + 36, y: 266 }, 6, k.pad); plate(c, { x, y }, 6, k); };
+  const hbar = (c, j, k) => { line(c, { x: 60, y: 42 }, { x: 250, y: 42 }, 8, k.ink); line(c, { x: 66, y: 42 }, { x: 66, y: 262 }, 6, k.pad); line(c, { x: 244, y: 42 }, { x: 244, y: 262 }, 6, k.pad); };
+  const push = (a, b, back) => still({ a: { toe: 85, ...a }, b: { toe: 85, ...b }, back });
+  Object.assign(EX, {
+    pushup: push({ hip: [150, 220], torso: -20, foot: [62, 252], hand: [208, 262] }, { hip: [156, 245], torso: -4, foot: [62, 252], hand: [208, 262] }),
+    kneepushup: push({ hip: [140, 233], torso: -34, foot: [58, 236], hand: [192, 262], toe: 160 }, { hip: [147, 251], torso: -10, foot: [58, 236], hand: [192, 262], toe: 160 }),
+    inclinepushup: push({ hip: [133, 190], torso: -41, foot: [62, 252], hand: [189, 210] }, { hip: [148, 214], torso: -24, foot: [62, 252], hand: [189, 210] }, (c, j, k) => bench(c, 176, 212, 70, 54, k)),
+    declinepushup: push({ hip: [156, 200], torso: -2, foot: [62, 202], hand: [219, 262] }, { hip: [153, 225], torso: 14, foot: [62, 202], hand: [214, 262] }, (c, j, k) => bench(c, 30, 212, 60, 54, k)),
+    pikepushup: push({ hip: [146, 170], torso: 42, foot: [102, 254], hand: [214, 262] }, { hip: [152, 176], torso: 55, foot: [102, 254], hand: [214, 262] }),
+    dips: still({ a: { hip: [142, 212], torso: -103, foot: [220, 258], hand: [126, 212], toe: -40 }, b: { hip: [144, 240], torso: -101, foot: [220, 258], hand: [126, 212], toe: -40 }, back: (c, j, k) => bench(c, 68, 213, 66, 53, k) }),
+    pullup: still({ a: { hip: [148, 168], torso: -90, foot: [142, 254], hand: [150, 42], toe: 60 }, b: { hip: [144, 121], torso: -96, foot: [118, 196], hand: [150, 42], toe: 80 }, concentric: true, floor: false, back: hbar }),
+    chinup: still({ a: { hip: [148, 168], torso: -90, foot: [142, 254], hand: [156, 42], toe: 60 }, b: { hip: [148, 119], torso: -93, foot: [126, 198], hand: [156, 42], toe: 80 }, concentric: true, floor: false, back: hbar }),
+    invrow: still({ a: { hip: [147, 243], torso: 189, foot: [240, 258], hand: [86, 170], toe: -80 }, b: { hip: [157, 215], torso: 207, foot: [240, 258], hand: [88, 170], toe: -80 }, concentric: true, elbow: -1, back: (c, j, k) => floorBar(c, 87, 170, k) }),
+    superman: still({ a: { hip: [140, 254], torso: 0, foot: [47, 258], arm: [2, 2], toe: 172 }, b: { hip: [140, 256], torso: -18, foot: [50, 232], arm: [-18, -18], toe: 165 }, concentric: true }),
+    airsquat: still({ a: { ...STAND, arm: [92, 86] }, b: { hip: [121, 211], torso: -52, foot: [152, 262], arm: [2, -4] } }),
+    jumpsquat: still({ keys: [
+      [{ hip: [150, 166], torso: -90, foot: [152, 262], arm: [92, 86], toe: 8 }, 0.25],
+      [{ hip: [122, 208], torso: -52, foot: [152, 262], arm: [125, 110], toe: 8 }, 0.75],
+      [{ hip: [152, 160], torso: -86, foot: [150, 252], arm: [20, -20], toe: 50 }, 0.28],
+      [{ hip: [152, 122], torso: -88, foot: [148, 214], arm: [-45, -70], toe: 65 }, 0.32],
+      [{ hip: [150, 162], torso: -86, foot: [152, 258], arm: [20, 0], toe: 30 }, 0.3],
+      [{ hip: [130, 196], torso: -66, foot: [152, 262], arm: [60, 30], toe: 8 }, 0.3]] }),
+    lunge: still({ a: { ...STAND, foot2: [150, 262], hand: { hip: [4, -6] } }, b: { hip: [148, 208], torso: -89, foot: [196, 262], foot2: [92, 250], toe2: 65, hand: { hip: [4, -6] } } }),
+    splitsquat: still({ a: { hip: [156, 174], torso: -86, foot: [190, 262], foot2: [88, 210], toe2: 165, hand: { hip: [4, -6] } }, b: { hip: [144, 214], torso: -78, foot: [190, 262], foot2: [88, 210], toe2: 165, hand: { hip: [4, -6] } }, back: (c, j, k) => bench(c, 48, 218, 60, 48, k) }),
+    stepup: still({ a: { hip: [152, 172], torso: -80, foot: [190, 224], foot2: [134, 262], arm: [105, 75], arm2: [75, 45] }, b: { hip: [188, 130], torso: -90, foot: [190, 224], foot2: [184, 224], arm: [78, 40], arm2: [102, 80] }, concentric: true, back: (c, j, k) => rr(c, 168, 228, 66, 38, 5, k.pad) }),
+    wallsit: still({ a: { hip: [118, 214], torso: -90, foot: [166, 262], arm: [88, 60] }, b: { hip: [118, 215], torso: -90, foot: [166, 262], arm: [88, 60] }, back: (c, j, k) => line(c, { x: 101, y: 80 }, { x: 101, y: 266 }, 8, k.pad) }),
+    bridge: still({ a: { torso: 180, foot: [198, 262], arm: [2, 2], toe: 5 }, b: { torso: 150, foot: [198, 262], arm: [7, 3], toe: 5 }, pin: [90, 253], concentric: true }),
+    slbridge: still({ a: { torso: 180, foot: [240, 236], foot2: [198, 262], arm: [2, 2], toe: -50 }, b: { torso: 150, foot: [229, 196], foot2: [198, 262], toe2: 5, arm: [7, 3], toe: -60 }, pin: [90, 253], concentric: true }),
+    bwcalf: still({ a: { hip: [150, 168], torso: -90, foot: [150, 262], arm: [91, 87], toeAt: [170, 264] }, b: { hip: [150, 156], torso: -90, foot: [150, 250], arm: [91, 87], toeAt: [170, 264] }, concentric: true, back: (c, j, k) => rr(c, 140, 262, 70, 8, 4, k.pad) }),
+    plank: still({ a: { hip: [154, 236], torso: -9, foot: [62, 252], el: [1, 34], hd: [33, 35], toe: 80 }, b: { hip: [154, 237], torso: -8, foot: [62, 252], el: [1, 33], hd: [33, 34], toe: 80 } }),
+    situp: still({ a: { hip: [156, 252], torso: 180, foot: [214, 262], el: [20, -20], hd: [-4, -12] }, b: { hip: [156, 252], torso: -100, foot: [214, 262], el: [28, 16], hd: [8, 2] }, concentric: true }),
+    floorcrunch: still({ a: { hip: [158, 252], torso: 180, foot: [214, 262], el: [20, -20], hd: [-4, -12], bend: 0 }, b: { hip: [158, 252], torso: 212, foot: [214, 262], el: [26, -4], hd: [-2, -10], bend: 9 }, concentric: true }),
+    lyingraise: still({ keys: [[{ hip: [160, 253], torso: 180, foot: [253, 252], arm: [1, 1], toe: -70 }, 0.7], [{ hip: [160, 253], torso: 180, foot: [226, 187], arm: [1, 1], toe: -115 }, 0.6],
+      [{ hip: [160, 253], torso: 180, foot: [166, 160], arm: [1, 1], toe: -160 }, 0.8], [{ hip: [160, 253], torso: 180, foot: [226, 187], arm: [1, 1], toe: -115 }, 0.8]] }),
+    kneeraise: still({ a: { hip: [150, 166], torso: -90, foot: [152, 258], hand: { sh: [0, -62] }, toe: 60 }, b: { hip: [142, 168], torso: -85, foot: [186, 180], hand: { sh: [0, -62] }, toe: 20 }, concentric: true, floor: false, back: hbar }),
+    flutter: still({ custom: true, pose: (t) => { const w = Math.sin(t * Math.PI * 2 / 0.9) * 16;
+      return { hip: [158, 252], torso: 184, bend: 3, foot: [249, 232 + w], foot2: [249, 232 - w], arm: [3, 3], toe: -30 }; } }),
+    bicycle: still({ custom: true, pose: (t) => { const u = (1 - Math.cos(t * Math.PI * 2 / 2)) / 2;
+      const near = [lerp(250, 184, u), lerp(232, 212, u)], far = [lerp(184, 250, u), lerp(212, 232, u)];
+      return { hip: [158, 252], torso: 207, bend: 6, foot: near, foot2: far, el: [lerp(20, 30, u), -12], hd: [-2, -12], toe: -40 }; } }),
+    deadbug: still({ custom: true, pose: (t) => { const c = Math.sin(t * Math.PI * 2 / 4.4), n = smooth(Math.max(0, c)), f = smooth(Math.max(0, -c));
+      const leg = (q) => [lerp(207, 250, q), lerp(206, 242, q)], reach = (q) => [lerp(-90, -178, q), lerp(-90, -178, q)];
+      return { hip: [158, 252], torso: 180, foot: leg(f), foot2: leg(n), arm: reach(n), arm2: reach(f), toe: -30 }; } }),
+    birddog: still({ custom: true, pose: (t) => { const c = Math.sin(t * Math.PI * 2 / 4.4), n = smooth(Math.max(0, c)), f = smooth(Math.max(0, -c));
+      const leg = (q) => [lerp(84, 40, q), lerp(258, 212, q)], reach = (q) => [lerp(90, -6, q), lerp(90, -6, q)];
+      return { hip: [130, 214], torso: -14, foot: leg(f), foot2: leg(n), arm: reach(n), arm2: reach(f), toe: 172 }; } }),
+    burpee: still({ keys: [
+      [{ hip: [150, 166], torso: -90, foot: [152, 262], el: [2, 33], hd: [4, 64], toe: 8 }, 0.45],
+      [{ hip: [136, 222], torso: -28, foot: [152, 262], el: [8, 33], hd: [10, 63], toe: 8 }, 0.4],
+      [{ hip: [150, 220], torso: -20, foot: [62, 252], el: [1, 32], hd: [0, 64], toe: 85 }, 0.65],
+      [{ hip: [136, 222], torso: -28, foot: [152, 262], el: [8, 33], hd: [10, 63], toe: 8 }, 0.45],
+      [{ hip: [152, 128], torso: -90, foot: [150, 220], el: [12, -32], hd: [8, -62], toe: 65 }, 0.4]] }),
+    climber: still({ custom: true, pose: (t) => { const u = (1 - Math.cos(t * Math.PI * 2 / 0.9)) / 2;
+      const ft = (q) => [lerp(62, 132, q), lerp(252, 240, q) - 14 * Math.sin(Math.PI * q)];
+      return { hip: [150, 220], torso: -20, foot: ft(u), foot2: ft(1 - u), hand: [208, 262], toe: 80 }; } }),
+    highknees: still({ custom: true, pose: (t) => { const ph = t * Math.PI * 2 / 0.7, sw = Math.sin(ph);
+      const ft = (v) => { const q = Math.max(0, v); return [150 + 22 * q, 262 - 62 * q]; };
+      return { hip: [150, 168 - 5 * Math.abs(sw)], torso: -87, foot: ft(sw), foot2: ft(-sw), arm: [95 + 40 * sw, 15 + 50 * sw], arm2: [95 - 40 * sw, 15 - 50 * sw], toe: 25 }; } })
+  });
+
+  // multi-step moves (jumps, burpees): blend from each pose to the next, in a loop
+  const keyPose = (keys, time) => {
+    let t = time % keys.reduce((a, x) => a + x[1], 0), i = 0;
+    while (t >= keys[i][1]) t -= keys[i++][1];
+    const q = t / keys[i][1];
+    return lerpV(keys[i][0], keys[(i + 1) % keys.length][0], q * q * (3 - 2 * q));
+  };
   const runPose = (time) => {
-    const ph = time / 0.72 * Math.PI * 2;
-    const hip = [150, 168 + 3 * Math.cos(2 * ph)];
-    const ft = (p) => [150 + 34 * Math.sin(p), 262 - 24 * Math.max(0, Math.cos(p))];
-    return { hip, torso: -78, foot: ft(ph), foot2: ft(ph + Math.PI), hand: { sh: [10 - 22 * Math.sin(ph), 40] }, hand2: { sh: [10 + 22 * Math.sin(ph), 40] }, toe: 10 };
+    const u = (time / 0.76) % 1, ph = u * Math.PI * 2;
+    // half the cycle on the belt, half swinging through with the heel kicking up
+    const foot = (v) => { v %= 1; if (v < 0.5) return [180 - 68 * (v / 0.5), 262];
+      const q = (v - 0.5) / 0.5, e = q * q * (3 - 2 * q); return [112 + 68 * e, 262 - 36 * Math.sin(Math.PI * q) * (1 - 0.35 * q)]; };
+    const swing = Math.sin(ph);
+    const hip = [148, 171 - 4 * Math.abs(Math.sin(ph))];
+    return { hip, torso: -80, foot: foot(u), foot2: foot(u + 0.5), arm: [95 + 38 * swing, 20 + 45 * swing], arm2: [95 - 38 * swing, 20 - 45 * swing], toe: 12 };
   };
   const kindFor = (name, kind) => {
     const n = (name || '').toLowerCase();
+    const lib = bwFind(name); if (lib) return lib[1];
     if (kind === 'treadmill' || /treadmill|stamina|\brun|sprint|jog/.test(n)) return 'run';
-    const map = [[/leg press/, 'legpress'], [/extension/, 'legext'], [/squat|lunge/, 'squat'], [/hip thrust|glute bridge/, 'hipthrust'], [/romanian|rdl|deadlift|good morning/, 'rdl'],
-      [/pull.?through/, 'pullthrough'], [/pulldown|pull.?up|chin.?up/, 'pulldown'], [/face pull/, 'facepull'], [/row/, 'row'], [/pushdown|tricep/, 'pushdown'],
-      [/overhead|shoulder press|military|ohp/, 'ohp'], [/bench|chest|push.?up|fly/, 'chest'], [/wrist|forearm/, 'wrist'], [/curl/, 'curl'], [/crunch|sit.?up/, 'crunch'], [/leg raise|knee raise/, 'legraise'], [/calf/, 'calf']];
+    const map = [[/leg press/, 'legpress'], [/extension/, 'legext'], [/push.?up/, 'pushup'], [/pull.?up/, 'pullup'], [/chin.?up/, 'chinup'], [/plank/, 'plank'], [/burpee/, 'burpee'], [/bridge/, 'bridge'], [/lunge/, 'lunge'], [/squat/, 'squat'], [/hip thrust/, 'hipthrust'], [/romanian|rdl|deadlift|good morning/, 'rdl'],
+      [/pull.?through/, 'pullthrough'], [/pulldown/, 'pulldown'], [/face pull/, 'facepull'], [/row/, 'row'], [/pushdown|tricep/, 'pushdown'],
+      [/overhead|shoulder press|military|ohp/, 'ohp'], [/dip/, 'dips'], [/bench|chest|fly/, 'chest'], [/wrist|forearm/, 'wrist'], [/curl/, 'curl'], [/crunch|sit.?up/, 'crunch'], [/leg raise|knee raise/, 'legraise'], [/calf/, 'calf']];
     for (const [re, k] of map) if (re.test(n)) return k;
     return 'curl';
   };
@@ -543,19 +635,98 @@ const FIG = (() => {
   let colors = null, colorsAt = 0;
   const readColors = () => {
     const cs = getComputedStyle(document.documentElement); const g = (v) => cs.getPropertyValue(v).trim();
-    colors = { body: g('--accent'), body2: g('--accent-2'), ink: g('--ink'), metal: g('--muted'), pad: g('--track'), dark: g('--sh-dark'), hi: g('--btn-hi'), surface: g('--raise') };
+    colors = { body: g('--accent'), body2: g('--accent-2'), ink: g('--ink'), metal: g('--muted'), pad: g('--track'), dark: g('--sh-dark') };
     colorsAt = performance.now();
   };
-  const limb = (c, pts, w, col, k, alpha = 1) => {
-    c.save(); c.globalAlpha = alpha; c.lineCap = 'round'; c.lineJoin = 'round';
-    const path = (dx, dy) => { c.beginPath(); c.moveTo(pts[0].x + dx, pts[0].y + dy); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x + dx, pts[i].y + dy); };
-    path(2, 3); c.lineWidth = w; c.strokeStyle = k.dark; c.stroke();
-    path(0, 0); c.strokeStyle = col; c.stroke();
-    path(-w * 0.14, -w * 0.18); c.lineWidth = w * 0.32; c.strokeStyle = k.hi; c.globalAlpha = alpha * 0.7; c.stroke();
+
+  /* athlete: near side in full colour, far side a shade darker so the two read apart */
+  const NEAR = { skin: '#C98A62', shade: '#A96C4A', top: null, short: '#515D70', shoe: '#EFE7E2', edge: 'rgba(40,14,6,.42)' };
+  const FAR = { skin: '#915F43', shade: '#7A4C35', short: '#39414F', shoe: '#A89E99', edge: 'rgba(40,14,6,.42)' };
+  const HAIR = '#3A231A';
+  const dirOf = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; };
+  const mix = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
+  // a tapered body segment; m swells the muscle on the left (m) and right (n) of a -> b
+  const seg = (a, b, r1, r2, m = 0, n = 0, at = 0.4) => {
+    const u = dirOf(a, b), px = u.y, py = -u.x, len = Math.hypot(b.x - a.x, b.y - a.y);
+    const mid = mix(a, b, at), r = lerp(r1, r2, at), ang = Math.atan2(py, px);
+    const h = new Path2D();
+    h.moveTo(a.x + px * r1, a.y + py * r1);
+    h.quadraticCurveTo(mid.x + px * (r + m * 2), mid.y + py * (r + m * 2), b.x + px * r2, b.y + py * r2);
+    if (len > 0.01) h.arc(b.x, b.y, r2, ang, ang + Math.PI, false);
+    h.quadraticCurveTo(mid.x - px * (r + n * 2), mid.y - py * (r + n * 2), a.x - px * r1, a.y - py * r1);
+    h.arc(a.x, a.y, r1, ang + Math.PI, ang + Math.PI * 2, false);
+    h.closePath();
+    return h;
+  };
+  // outline every part first, then fill, so overlapping parts merge into one silhouette
+  const group = (c, parts, edge) => {
+    c.lineJoin = 'round'; c.lineWidth = 2.4; c.strokeStyle = edge;
+    for (const [path] of parts) c.stroke(path);
+    for (const [path, fill] of parts) { c.fillStyle = fill; c.fill(path); }
+  };
+  const leg = (c, hip, knee, ankle, toe, t) => {
+    const hem = mix(hip, knee, 0.62), u = dirOf(ankle, toe), heel = { x: ankle.x - u.x * 4, y: ankle.y - u.y * 4 };
+    group(c, [[seg(hip, knee, 12, 7, 2.4, 1.6), t.skin], [seg(knee, ankle, 7, 3.8, 0.4, 3, 0.3), t.skin]], t.edge);
+    group(c, [[seg(hip, hem, 12.6, 10, 1.8, 1.4), t.short]], t.edge);
+    group(c, [[seg(heel, toe, 5.6, 3.8), t.shoe]], t.edge);
+    line(c, add(heel, -u.y * 4.4, u.x * 4.4), add(toe, -u.y * 3, u.x * 3), 2.2, colors.body);
+  };
+  const arm = (c, sh, elbow, wrist, t) => {
+    const u = dirOf(elbow, wrist), palm = { x: wrist.x + u.x * 4.5, y: wrist.y + u.y * 4.5 };
+    group(c, [[seg(sh, elbow, 7.6, 4.8, 2.2, 1.2), t.skin], [seg(elbow, wrist, 5.2, 3, 1.3, 1.3, 0.28), t.skin], [seg(wrist, palm, 3.6, 4.4), t.skin]], t.edge);
+  };
+  // torso in its own axes: u runs hip -> shoulder, v points out of the chest
+  const torso = (c, hip, ang, bend, breath, k) => {
+    const a = rad(ang), ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux;
+    const P = (u, v) => { const w = v - bend * Math.sin(Math.PI * Math.max(0, Math.min(1, u / 66))); return { x: hip.x + ux * u + vx * w, y: hip.y + uy * u + vy * w }; };
+    const shape = (pts) => { const h = new Path2D(); const q = pts.map(([u, v]) => P(u, v)); const n = q.length;
+      const m0 = mix(q[n - 1], q[0], 0.5); h.moveTo(m0.x, m0.y);
+      for (let i = 0; i < n; i++) { const m = mix(q[i], q[(i + 1) % n], 0.5); h.quadraticCurveTo(q[i].x, q[i].y, m.x, m.y); }
+      h.closePath(); return h; };
+    const body = shape([[-10, -3], [-4, -14], [10, -11.5], [24, -10], [44, -13], [61, -11], [68, -2], [63, 7], [51, 12 + breath], [39, 12.5 + breath], [27, 10], [15, 9.5], [3, 11], [-8, 8]]);
+    group(c, [[body, k.body]], NEAR.edge);
+    c.save(); c.clip(body);
+    c.fillStyle = NEAR.short; c.fill(shape([[16, -30], [16, 30], [-24, 30], [-24, -30]]));
+    line(c, P(16, -14), P(16, 14), 2.4, 'rgba(0,0,0,.25)', 'butt');
+    line(c, P(20, -5), P(52, -9), 7, 'rgba(120,35,0,.18)');   // back shading
+    line(c, P(33, 11), P(52, 12), 4, 'rgba(255,225,200,.28)'); // chest highlight
+    c.restore();
+    return P;
+  };
+  const head = (c, at, ang, neckFrom) => {
+    group(c, [[seg(neckFrom, at, 6.2, 5.4), NEAR.shade]], NEAR.edge);
+    c.save(); c.translate(at.x, at.y); c.rotate(rad(ang + 90)); // local: +x is the face, -y is the crown
+    const face = new Path2D();
+    face.moveTo(0, -13.5);
+    face.bezierCurveTo(7, -13.5, 11, -9, 11, -3.5); face.lineTo(14.2, 2); face.lineTo(10.8, 3.4);
+    face.bezierCurveTo(11.4, 9, 8, 12.6, 3, 12); face.bezierCurveTo(-3, 11.4, -6, 8, -8, 5);
+    face.bezierCurveTo(-13, 1, -13, -13.5, 0, -13.5); face.closePath();
+    group(c, [[face, NEAR.skin]], NEAR.edge);
+    const hair = new Path2D();
+    hair.moveTo(11.6, -6.5);
+    hair.bezierCurveTo(10, -17, -8, -18.5, -12.8, -8); hair.bezierCurveTo(-15, -2, -12, 5, -8, 6);
+    hair.bezierCurveTo(-7, 1, -4, -1, -1.5, -3); hair.bezierCurveTo(1, -8, 6, -8.5, 11.6, -6.5); hair.closePath();
+    c.fillStyle = HAIR; c.fill(hair); c.strokeStyle = 'rgba(255,205,170,.35)'; c.lineWidth = 0.9; c.stroke(hair);
+    c.fillStyle = NEAR.shade; c.beginPath(); c.ellipse(-3, 0.8, 2.3, 3.2, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = HAIR; c.beginPath(); c.arc(7, -1.6, 1.35, 0, Math.PI * 2); c.fill();
+    line(c, { x: 5, y: -4.8 }, { x: 9.8, y: -4.6 }, 1.3, HAIR);
+    line(c, { x: 7.6, y: 6.6 }, { x: 10, y: 6.4 }, 1.1, '#7C4330');
     c.restore();
   };
+
+  // rep tempo in seconds: brisk effort, short squeeze, slower return
+  const EFFORT = 1.1, LOWER = 1.6, HOLD = 0.35;
+  const repPhase = (time, ex) => {
+    const out = ex.concentric ? EFFORT : LOWER, back = ex.concentric ? LOWER : EFFORT, speed = ex.speed || 1;
+    let t = (time * speed) % (out + back + 2 * HOLD);
+    if (t < HOLD) return 0;
+    if ((t -= HOLD) < out) return smooth(t / out);
+    if ((t -= out) < HOLD) return 1;
+    return 1 - smooth((t - HOLD) / back);
+  };
+
   function draw(cv, kind, time) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return;
     const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -564,44 +735,52 @@ const FIG = (() => {
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H);
     const s = Math.min(W, H) / 300 * 0.94; c.setTransform(s, 0, 0, s, (W - 300 * s) / 2, (H - 300 * s) / 2 + 4 * s);
     const ex = EX[kind] || EX.curl;
-    const period = ex.period || 2.6;
-    const t = (Math.sin(time / period * Math.PI * 2 - Math.PI / 2) + 1) / 2;
-    const ease = t * t * (3 - 2 * t);
-    const p = ex.custom ? runPose(time) : lerpV(ex.a, ex.b, ease);
-    const j = {}; j.hip = res(p.hip, j); j.sh = pol(j.hip, L.torso, p.torso); j.head = pol(j.sh, 21, p.torso);
+    const p = ex.keys ? keyPose(ex.keys, time) : ex.custom ? (ex.pose || runPose)(time) : lerpV(ex.a, ex.b, repPhase(time, ex));
+    const j = {};
+    j.hip = ex.pin ? pol({ x: ex.pin[0], y: ex.pin[1] }, -L.torso, p.torso) : res(p.hip, j);
+    j.sh = pol(j.hip, L.torso, p.torso); j.head = pol(j.sh, 22, p.torso);
     const bo = [-7, -3];
-    const legs = (hip, footSpec) => { const [knee, ankle] = ik(hip, footSpec, L.thigh, L.shin, ex.knee); const toe = p.toeAt ? res(p.toeAt, j) : pol(ankle, 15, p.toe ?? ex.toe ?? 8); return { knee, ankle, toe }; };
-    const arms = (sh, handSpec) => { const [elbow, wrist] = ik(sh, handSpec, L.ua, L.fa, ex.elbow); return { elbow, wrist }; };
-    const fL = legs(j.hip, res(p.foot, j)); const fA = arms(j.sh, res(p.hand, j));
-    j.knee = fL.knee; j.ankle = fL.ankle; j.toe = fL.toe; j.hand = fA.wrist;
+    const legs = (hip, footSpec, dir) => { const [knee, ankle] = ik(hip, footSpec, L.thigh, L.shin, ex.knee); const toe = p.toeAt ? res(p.toeAt, j) : pol(ankle, 15, dir ?? p.toe ?? ex.toe ?? 8); return { knee, ankle, toe }; };
+    const arms = (sh, hand, angles) => {
+      if (angles) { const elbow = pol(sh, L.ua, angles[0]); return { elbow, wrist: pol(elbow, L.fa, angles[1]) }; }
+      if (p.el) return { elbow: add(sh, p.el[0], p.el[1]), wrist: add(sh, p.hd[0], p.hd[1]) };
+      const [elbow, wrist] = ik(sh, res(hand, j), L.ua, L.fa, ex.elbow); return { elbow, wrist };
+    };
     const hip2 = add(j.hip, bo[0], bo[1]), sh2 = add(j.sh, bo[0], bo[1]);
-    const ft2 = p.foot2 ? res(p.foot2, j) : res(p.foot, j), hd2 = p.hand2 ? res(p.hand2, j) : res(p.hand, j);
-    const bL = legs(hip2, add(ft2, bo[0], bo[1])); const bA = arms(sh2, add(hd2, bo[0], bo[1]));
+    const fL = legs(j.hip, res(p.foot, j));
+    const fA = arms(j.sh, p.hand, p.arm);
+    j.knee = fL.knee; j.ankle = fL.ankle; j.toe = fL.toe; j.hand = fA.wrist;
+    const bL = legs(hip2, add(res(p.foot2 || p.foot, j), bo[0], bo[1]), p.toe2);
+    let bA;
+    if (p.arm2) bA = arms(sh2, null, p.arm2);
+    else if (p.arm || p.el) bA = arms(sh2, null, p.arm);
+    else { const h2 = res(p.hand, j); bA = arms(sh2, [h2.x + bo[0], h2.y + bo[1]]); }
 
     // floor + shadow
     if (ex.floor !== false) {
-      c.beginPath(); c.ellipse(150, 266, 92, 7, 0, 0, Math.PI * 2); c.fillStyle = k.dark; c.globalAlpha = 0.35; c.fill(); c.globalAlpha = 1;
-      line(c, { x: 18, y: 266 }, { x: 282, y: 266 }, 4, k.pad);
+      c.beginPath(); c.ellipse(150, 267, 92, 7, 0, 0, Math.PI * 2); c.fillStyle = k.dark; c.globalAlpha = 0.35; c.fill(); c.globalAlpha = 1;
+      line(c, { x: 18, y: 268 }, { x: 282, y: 268 }, 4, k.pad);
     }
     if (kind === 'run') {
-      rr(c, 52, 263, 210, 12, 6, k.ink); const off = (time * 120) % 26;
-      for (let x = 60 - off + 26; x < 258; x += 26) line(c, { x, y: 269 }, { x: x + 9, y: 269 }, 2, k.metal);
-      line(c, { x: 250, y: 264 }, { x: 236, y: 132 }, 7, k.metal); rr(c, 214, 120, 46, 14, 7, k.pad);
+      rr(c, 52, 266, 210, 12, 6, k.ink); const off = (time * 140) % 26;
+      for (let x = 60 - off + 26; x < 258; x += 26) line(c, { x, y: 272 }, { x: x + 9, y: 272 }, 2, k.metal);
+      line(c, { x: 250, y: 266 }, { x: 236, y: 132 }, 7, k.metal); rr(c, 214, 120, 46, 14, 7, k.pad);
     }
     ex.back && ex.back(c, j, k);
-    // back limbs
-    limb(c, [hip2, bL.knee, bL.ankle], 15, k.body2, k, 0.55); limb(c, [bL.ankle, bL.toe], 8, k.body2, k, 0.55);
-    limb(c, [sh2, bA.elbow, bA.wrist], 11, k.body2, k, 0.55);
-    // torso + head
-    limb(c, [j.hip, pol(j.sh, 4, p.torso)], 24, k.body, k);
-    c.save(); const hg = c.createRadialGradient(j.head.x - 4, j.head.y - 5, 2, j.head.x, j.head.y, 15); hg.addColorStop(0, k.body2); hg.addColorStop(1, k.body);
-    c.beginPath(); c.arc(j.head.x + 2, j.head.y + 3, 14, 0, Math.PI * 2); c.fillStyle = k.dark; c.fill();
-    c.beginPath(); c.arc(j.head.x, j.head.y, 14, 0, Math.PI * 2); c.fillStyle = hg; c.fill(); c.restore();
-    // front limbs
-    limb(c, [j.hip, j.knee, j.ankle], 16, k.body, k); limb(c, [j.ankle, j.toe], 8, k.body, k);
-    limb(c, [j.sh, fA.elbow, fA.wrist], 12, k.body, k);
-    c.beginPath(); c.arc(fA.wrist.x, fA.wrist.y, 5.5, 0, Math.PI * 2); c.fillStyle = k.body2; c.fill();
+    // far side
+    leg(c, hip2, bL.knee, bL.ankle, bL.toe, FAR);
+    arm(c, sh2, bA.elbow, bA.wrist, FAR);
+    // head, then torso over the neck, then near side
+    const breath = kind === 'run' ? 1.1 * Math.sin(time * 9) : 1.3 * Math.sin(time * 2.1);
+    const bend = p.bend || 0;
+    const neck = pol(j.hip, L.torso - 2, p.torso);
+    head(c, j.head, p.torso + bend * 1.2, neck);
+    torso(c, j.hip, p.torso, bend, breath, k);
+    leg(c, j.hip, j.knee, j.ankle, j.toe, NEAR);
+    arm(c, j.sh, fA.elbow, fA.wrist, NEAR);
     ex.front && ex.front(c, j, k);
+    // fingers wrap over whatever is held
+    if (ex.front || ex.back === hbar || kind === 'legraise' || kind === 'invrow') group(c, [[seg(j.hand, mix(j.hand, fA.elbow, 0.08), 3.8, 3.2), NEAR.skin]], NEAR.edge);
   }
   let raf = null;
   const loop = (ts) => {
@@ -996,7 +1175,7 @@ function renderFocus() {
       <p class="f-sub num">Target ${e.targetSets} × ${e.targetReps} · rest ${mmss(e.rest)}${lastSets.length ? ` · last: ${e.mode === 'bw' ? '' : wLabel(lastSets[0].w, e.mode) + ' × '}${lastSets[0].r}` : ''}</p>
       ${thisDone ? '' : `<div class="f-steps">
         ${e.mode === 'bw' ? '<div><span class="lab">Load</span><div class="stepper bw">Bodyweight</div></div>' : `<div><span class="lab">${e.mode === 'plus' ? '+kg on machine' : 'Weight kg'}</span><div class="stepper"><button data-act="step" data-ex="${i}" data-set="${shown}" data-f="w" data-d="-2.5" aria-label="Less weight">−</button><input id="w-${i}-${shown}" inputmode="decimal" data-ex="${i}" data-set="${shown}" data-f="w" value="${num(x.w)}" aria-label="Weight"><button data-act="step" data-ex="${i}" data-set="${shown}" data-f="w" data-d="2.5" aria-label="More weight">+</button></div></div>`}
-        <div><span class="lab">Reps</span><div class="stepper"><button data-act="step" data-ex="${i}" data-set="${shown}" data-f="r" data-d="-1" aria-label="Fewer reps">−</button><input id="r-${i}-${shown}" inputmode="numeric" data-ex="${i}" data-set="${shown}" data-f="r" value="${x.r}" aria-label="Reps"><button data-act="step" data-ex="${i}" data-set="${shown}" data-f="r" data-d="1" aria-label="More reps">+</button></div></div>
+        <div><span class="lab">${repWord(e.name)}</span><div class="stepper"><button data-act="step" data-ex="${i}" data-set="${shown}" data-f="r" data-d="-1" aria-label="Fewer reps">−</button><input id="r-${i}-${shown}" inputmode="numeric" data-ex="${i}" data-set="${shown}" data-f="r" value="${x.r}" aria-label="Reps"><button data-act="step" data-ex="${i}" data-set="${shown}" data-f="r" data-d="1" aria-label="More reps">+</button></div></div>
       </div>`}
       <div class="f-sets">${e.sets.map((s, k) => `<span class="${s.done ? 'ok' : ''} num">${k + 1}${s.done ? ' ✓ ' + (e.mode === 'bw' ? '' : num(s.w) + '×') + s.r : ''}</span>`).join('')}</div>`;
   }
@@ -1032,6 +1211,12 @@ function renderFocus() {
   box.scrollTop = scroll;
   if (!media) FIG.start();
 }
+function bwPicker(act) {
+  const g = BW_LIB[S.bwGroup] ? S.bwGroup : 'Push';
+  return `<section class="clay card"><h2 class="sec" style="margin:0 4px">Bodyweight library</h2>
+    <div class="seg" role="group" aria-label="Muscle group">${Object.keys(BW_LIB).map(k => `<button data-act="bw-group" data-g="${k}" aria-pressed="${k === g}">${k}</button>`).join('')}</div>
+    <div class="stack">${BW_LIB[g].map(([n, , r, hold]) => `<button class="btn block" style="justify-content:space-between" data-act="${act}" data-name="${h(n)}"><span>${h(n)}</span><span class="num muted">3 × ${r}${hold ? ' s' : ''} +</span></button>`).join('')}</div></section>`;
+}
 function renderList() {
   const a = S.active; if (!a) return;
   const box = $('#session'); box.className = 'sheet';
@@ -1046,6 +1231,7 @@ function renderList() {
       <div class="field"><label for="add-ex-name">Name</label><input id="add-ex-name" placeholder="e.g. Walking Lunges" autocomplete="off"></div>
       <div class="seg" role="group" aria-label="Load type">${['kg', 'plus', 'bw'].map(m => `<button data-act="add-ex-mode" data-mode="${m}" aria-pressed="${(S.addMode || 'kg') === m}">${m === 'kg' ? 'Weight (kg)' : m === 'plus' ? 'Machine +kg' : 'Bodyweight'}</button>`).join('')}</div>
       <button class="btn block" data-act="add-ex">Add to this workout</button></section>
+    ${bwPicker('bw-add')}
     <button class="btn ghost danger" data-act="discard">Discard workout</button>
   </div>`;
   $('#session').scrollTop = scrollY;
@@ -1073,7 +1259,7 @@ function exCard(e, i) {
     <div class="ex-last ${hitAll ? 'tip' : ''}">${h(lastLine)}${hitAll ? '<br>You hit every rep last time. Try +2.5 kg.' : ''}</div>
     ${e.note ? `<div class="small muted" style="font-weight:700">${h(e.note)}</div>` : ''}
     <div class="sets">
-      <div class="set-labels"><span>Set</span><span>${e.mode === 'plus' ? '+kg' : e.mode === 'bw' ? 'Load' : 'kg'}</span><span>Reps</span><span></span></div>
+      <div class="set-labels"><span>Set</span><span>${e.mode === 'plus' ? '+kg' : e.mode === 'bw' ? 'Load' : 'kg'}</span><span>${repWord(e.name)}</span><span></span></div>
       ${e.sets.map((x, j) => `<div class="set ${x.done ? 'done' : ''}">
         <span class="n">${j + 1}</span>
         ${e.mode === 'bw' ? '<div class="stepper bw">Bodyweight</div>' : `<div class="stepper"><button data-act="step" data-ex="${i}" data-set="${j}" data-f="w" data-d="-2.5" aria-label="Less weight">−</button><input id="w-${i}-${j}" inputmode="decimal" data-ex="${i}" data-set="${j}" data-f="w" value="${num(x.w)}" aria-label="Weight set ${j + 1}"><button data-act="step" data-ex="${i}" data-set="${j}" data-f="w" data-d="2.5" aria-label="More weight">+</button></div>`}
@@ -1105,17 +1291,17 @@ function sessionSummaryHtml(s, prs, isNew) {
   const restSec = Math.min(totalSec, (s.restMs || 0) / 1000);
   let top = null;
   (s.exercises || []).forEach(e => { if (e.mode === 'bw') return; (e.sets || []).forEach(x => { if (!top || x.w > top.w) top = { w: x.w, name: e.name, mode: e.mode }; }); });
-  const reps = (s.exercises || []).reduce((a, e) => a + (e.sets || []).reduce((b, x) => b + (Number(x.r) || 0), 0), 0);
+  const reps = (s.exercises || []).reduce((a, e) => a + (isHold(e.name) ? [] : e.sets || []).reduce((b, x) => b + (Number(x.r) || 0), 0), 0);
   const d = new Date(s.startedAt);
   const lifts = (s.exercises || []).map(e => {
     if (e.kind === 'treadmill') return `<div class="clay lift"><div class="lift-top"><strong>${h(e.name)}</strong><span>Week ${e.run ? e.run.week : 1}</span></div><div class="f-sets"><span class="ok">Treadmill HIIT${e.run && e.run.done ? ' ✓ done' : ''}</span></div></div>`;
     const vol = e.mode === 'bw' ? 0 : (e.sets || []).reduce((a, x) => a + x.w * x.r, 0);
     const best = e.mode === 'bw' ? null : Math.max(...(e.sets || []).map(x => x.w));
     const secs = e.t0 && e.t1 ? Math.round((e.t1 - e.t0) / 1000) : 0;
-    const right = [secs ? mmss(secs) : '', e.mode === 'bw' ? `${(e.sets || []).reduce((a, x) => a + x.r, 0)} reps` : `${fmtVol(vol)} kg`].filter(Boolean).join(' · ');
+    const right = [secs ? mmss(secs) : '', e.mode === 'bw' ? `${(e.sets || []).reduce((a, x) => a + x.r, 0)} ${isHold(e.name) ? 's' : 'reps'}` : `${fmtVol(vol)} kg`].filter(Boolean).join(' · ');
     const pb = prs.find(p => p.name === e.name);
     return `<div class="clay lift"><div class="lift-top"><strong>${h(e.name)}${pb ? ' <span class="chip hot" style="vertical-align:2px">PB</span>' : ''}</strong><span class="num">${right}</span></div>
-      <div class="f-sets">${(e.sets || []).map(x => `<span class="ok num">${e.mode === 'bw' ? x.r + ' reps' : wLabel(x.w, e.mode) + ' × ' + x.r}</span>`).join('')}</div>
+      <div class="f-sets">${(e.sets || []).map(x => `<span class="ok num">${e.mode === 'bw' ? x.r + (isHold(e.name) ? ' s' : ' reps') : wLabel(x.w, e.mode) + ' × ' + x.r}</span>`).join('')}</div>
       ${best !== null && isFinite(best) ? `<div class="small muted num" style="font-weight:700">Top set ${wLabel(best, e.mode)}</div>` : ''}</div>`;
   }).join('');
   return `
@@ -1302,6 +1488,7 @@ function renderEditor() {
       <button class="icon-btn" data-act="ed-ex-up" data-x="${i}" aria-label="Move up" ${i === 0 ? 'disabled style="opacity:.35"' : ''}>↑</button>
       <button class="icon-btn" data-act="ed-ex" data-x="${i}" aria-label="Edit ${h(x.name)}">✎</button></div>`).join('') : '<div class="clay empty"><p>No exercises on this day yet.</p></div>'}</div>
     <button class="btn hot block" data-act="ed-add-ex">+ Add exercise</button>
+    ${bwPicker('ed-bw-add')}
     <button class="btn ghost danger" data-act="ed-del-day">Delete this day</button>`;
   } else {
     const x = sp.days[E.d].exercises[E.x];
@@ -1315,7 +1502,7 @@ function renderEditor() {
         ${x.mode === 'plus' && !tread ? '<p class="small muted" style="margin:4px 4px 0;font-weight:700">Log only the plates you add on top of the machine’s own weight.</p>' : ''}</div>
       ${tread ? '<p class="small muted" style="margin:0;font-weight:700">Runs your 4-week treadmill plan with a phase-by-phase interval timer. The week is picked during the workout.</p>' : `
       <div class="grid3"><div class="field"><label for="ex-sets">Sets</label><input id="ex-sets" inputmode="numeric" data-bind="ex.sets" value="${x.sets}"></div>
-        <div class="field"><label for="ex-reps">Reps</label><input id="ex-reps" inputmode="numeric" data-bind="ex.reps" value="${x.reps}"></div>
+        <div class="field"><label for="ex-reps">${repWord(x.name)}</label><input id="ex-reps" inputmode="numeric" data-bind="ex.reps" value="${x.reps}"></div>
         <div class="field"><label for="ex-weight">${x.mode === 'plus' ? '+kg' : 'kg'}</label><input id="ex-weight" inputmode="decimal" data-bind="ex.weight" value="${num(x.weight)}" ${x.mode === 'bw' ? 'disabled' : ''}></div></div>
       <div class="field"><span class="lab">Rest between sets</span><div class="seg" role="group" aria-label="Rest">${[45, 60, 90, 120, 150, 180].map(s => `<button data-act="ed-rest" data-s="${s}" aria-pressed="${x.rest === s}">${mmss(s)}</button>`).join('')}</div></div>`}
       <div class="field"><label for="ex-note">Note</label><input id="ex-note" data-bind="ex.note" value="${h(x.note || '')}" placeholder="Seat height, grip, tempo…"></div>
@@ -1440,6 +1627,16 @@ document.addEventListener('click', (ev) => {
     case 'del-set': { const e = a.exercises[exI]; if (e.sets.length > 1) e.sets.pop(); saveDraft(); renderSession(); break; }
     case 'rest-now': { const e = a.exercises[exI]; startRest(e.rest, e.name); break; }
     case 'add-ex-mode': S.addMode = b.dataset.mode; document.querySelectorAll('[data-act="add-ex-mode"]').forEach(x => x.setAttribute('aria-pressed', x.dataset.mode === S.addMode)); break;
+    case 'bw-group': S.bwGroup = b.dataset.g; if (S.edit) renderEditor(); else renderSession(); break;
+    case 'bw-add': {
+      const [name, , reps] = bwFind(b.dataset.name);
+      a.exercises.push({ exId: 'bw-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, kind: 'lift', mode: 'bw', rest: 60, targetReps: reps, targetSets: 3, note: '', sets: [0, 1, 2].map(() => ({ w: 0, r: reps, done: false })) });
+      saveDraft(); renderSession(); toast(name + ' added'); break;
+    }
+    case 'ed-bw-add': {
+      const [name, , reps] = bwFind(b.dataset.name);
+      E.sp.days[E.d].exercises.push({ ...blankEx(), name, mode: 'bw', reps, rest: 60 }); renderEditor(); toast(name + ' added'); break;
+    }
     case 'add-ex': {
       const inp = $('#add-ex-name'); const name = (inp.value || '').trim(); if (!name) { inp.focus(); toast('Type the exercise name first'); break; }
       const mode = S.addMode || 'kg';
